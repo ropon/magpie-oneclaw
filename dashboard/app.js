@@ -283,7 +283,8 @@ function selectUsageDate(date) {
 }
 
 async function usagePage() {
-  const data = await request("usage", { window: usageWindow, date: usageWindow === "day" ? usageDate : undefined, offset: usageOffset });
+  const range = { window: usageWindow, date: usageWindow === "day" ? usageDate : undefined };
+  const data = await request("usage", { ...range, offset: usageOffset });
   const page = node("section");
   const bar = node("div", undefined, "toolbar");
   const period = select(fields, usageWindow);
@@ -306,8 +307,25 @@ async function usagePage() {
     });
     controls.append(dateInput);
   }
+  const syncStatus = node("div");
+  const sync = setBusy(syncStatus, async () => {
+    syncStatus.replaceChildren(message(t("Syncing direct usage…", "正在同步直连用量…")));
+    try {
+      const { accepted, skipped, covered, unknown } = await request("sync-usage", range);
+      syncStatus.replaceChildren(message(t(
+        `${fmt(accepted)} added to Magpie Requests · ${fmt(skipped + covered)} already recorded or handled by Magpie · ${fmt(unknown)} without enough source or usage information.`,
+        `已同步 ${fmt(accepted)} 条到 Magpie「请求」 · ${fmt(skipped + covered)} 条已有记录或由网关统计 · ${fmt(unknown)} 条缺少来源或用量信息。`,
+      )));
+    } catch (error) {
+      syncStatus.replaceChildren();
+      throw error;
+    }
+  });
+  const syncButton = button(t("Sync direct usage to Magpie", "同步直连用量到 Magpie"), sync);
+  syncButton.title = t("Syncs the selected time range to Usage → Requests", "同步当前时间范围到「用量 → 请求」");
+  controls.append(syncButton);
   bar.append(node("h2", t("OneClaw usage", "OneClaw 用量")), controls);
-  page.append(bar);
+  page.append(bar, syncStatus);
   const stats = node("div", undefined, "stats");
   const estimated = data.metrics?.estimatedCostUsd;
   const cost = data.metrics?.costUsd;

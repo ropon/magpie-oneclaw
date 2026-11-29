@@ -3,6 +3,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { access } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
+import { syncUsage, usageBounds } from "./usage-sync.js";
 
 const dashboard = new URL("./dashboard/", import.meta.url);
 const icon = new URL("./page/oneclaw.png", import.meta.url);
@@ -76,6 +77,7 @@ export default async function oneclawPage(_input, options = {}) {
   const policy = `default-src 'none'; script-src 'self' http://${host}; style-src 'self' http://${host}; img-src 'self' http://${host}; connect-src 'self' http://${host}; frame-ancestors 'self' wails://localhost http://wails.localhost; form-action 'none'; base-uri 'none'`;
   const index = (await Bun.file(new URL("index.html", dashboard)).text()).replace("__ONECLAW_CAPABILITY__", token);
   let active = 0;
+  let syncing = false;
 
   Bun.serve({
     hostname: "127.0.0.1",
@@ -105,6 +107,19 @@ export default async function oneclawPage(_input, options = {}) {
         active++;
         try {
           const input = await request.json();
+          if (input?.operation === "sync-usage") {
+            const bounds = usageBounds(input.window, input.date);
+            if (syncing) return Response.json({ error: "OneClaw usage is already syncing" }, { status: 409, headers: apiHeaders });
+            syncing = true;
+            try {
+              const { accounts } = await oneclaw(await command(options), options, { operation: "models" });
+              if (!Array.isArray(accounts)) throw Error("Invalid OneClaw model accounts");
+              const result = await syncUsage({ gateway, profile: options.profile, accounts, bounds, signal: AbortSignal.timeout(40_000) });
+              return Response.json(result, { headers: apiHeaders });
+            } finally {
+              syncing = false;
+            }
+          }
           if (input?.operation === "gateway-models") {
             const upstream = await fetch(new URL("/v1/models", gateway), {
               headers: { Authorization: "Bearer magpie-oneclaw" }, signal: AbortSignal.timeout(5000), redirect: "error",

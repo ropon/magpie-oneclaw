@@ -36,6 +36,12 @@ Node 需 22.19 或更新。省略 `profile` 时使用 OneClaw 默认 profile 或
 
 Agent 行选模型需要带 Magpie Agent 接入的 OneClaw Desktop 或非交互 CLI 构建。仅具备 `oneclaw-management.mjs` 的构建可以使用管理页。
 
+## 在官方 Magpie 同步直连用量
+
+在 **插件 → OneClaw → 用量** 选时间范围，点击 **同步直连用量到 Magpie**。然后打开 Magpie 的 **用量 → 请求**，按 **OneClaw** 筛选。重复同步同一范围不会重复计数。兼容的 OneClaw 构建和支持用量上报接口的 Magpie 就可以用，模型继续沿用 OneClaw 中的连接。
+
+插件把请求时间、模型、Token、状态等统计字段写到本机 Magpie 账本。消息、提示词、凭据和项目路径留在 OneClaw。插件会跳过 Magpie 网关请求、已有本地索引，以及来源或用量不足以确认的旧记录。更换或删除账号后，如果旧日志的端点指纹已无法与配置核对，相应记录仍可在插件页查看。
+
 ## 功能
 
 - **模型**：添加或编辑自定义模型，设默认账号，从 Magpie 网关的模型目录选模型。模型配置和凭据由 OneClaw 保存。
