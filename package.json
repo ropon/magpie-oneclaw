@@ -1,0 +1,17 @@
+{
+  "name": "magpie-page-oneclaw",
+  "version": "0.1.0",
+  "type": "module",
+  "license": "MIT",
+  "keywords": ["magpie-plugin", "magpie-page", "oneclaw"],
+  "description": "Manage OneClaw models and browse local usage and conversations.",
+  "main": "./server.js",
+  "magpie": {
+    "page": {
+      "title": "OneClaw",
+      "file": "page/index.html",
+      "service": { "port": 3479, "option": "port" }
+    },
+    "options": { "port": 3479, "oneclawResources": "", "oneclawSource": "", "nodeExecutable": "", "profile": "" }
+  }
+}
