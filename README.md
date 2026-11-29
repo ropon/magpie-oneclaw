@@ -26,9 +26,11 @@ Node 需 22.19 或更新。省略 `profile` 时使用 OneClaw 默认 profile 或
 
 ## 在 Agent 页面接入 OneClaw
 
-在 **Agent → OneClaw** 选择 Magpie 网关模型。支持此接入的 OneClaw 构建会从默认 profile 的 `~/.oneclaw/config/magpie-agent.json` 读取本地网关和模型，使用它作为默认模型。已有会话里为特定账号做的显式选择仍然有效。可以从 OneClaw 的模型菜单切回默认模型，或在 Magpie 的 Agent 页面断开连接来恢复 OneClaw 自己的默认账号。
+在 **Agent → OneClaw** 选择 Magpie 网关模型。支持此接入的 OneClaw 构建会从默认 profile 的 `~/.oneclaw/config/magpie-agent.json` 读取本地网关和模型，使用它作为默认模型。为特定会话显式选择的账号仍然有效。在 Magpie 的 Agent 页面选「默认」会撤掉网关接入，并恢复 OneClaw 自己的默认账号。如果该账号本身指向 Magpie，请求仍会经过 Magpie 网关。
 
-首条成功经过网关的模型请求会以 **OneClaw** 归入 Magpie 的原生「用量」，可在「请求」里按 Agent 和日期筛选。「会话」和「上下文」使用 OneClaw 随请求发送的会话标识。查看请求正文取决于 Magpie 的隐私与记录设置。直连模型和已有的本地会话仍可在「插件 → OneClaw」查看。插件的 `profile` 选项选择管理页读取的 profile，Agent 连接使用标准 profile。
+通过 Agent 接入发送的模型请求会以 **OneClaw** 归入 Magpie 的原生「用量」，可在「请求」里按 Agent 和日期筛选。「会话」和「上下文」使用 OneClaw 随请求发送的会话标识。查看请求正文取决于 Magpie 的隐私与记录设置。
+
+**插件 → OneClaw** 读取 OneClaw 自己的会话与用量日志。模型直连和通过网关时，这些日志都照常写入。已有历史、直连用量和已保存的提示词详情都可在这里查看。当前版本的原生「用量」只接收经过网关的 OneClaw 请求，本地历史由插件页展示。插件的 `profile` 选项选择管理页读取的 profile，Agent 连接使用标准 profile。
 
 Agent 行选模型需要带 Magpie Agent 接入的 OneClaw Desktop 或非交互 CLI 构建。仅具备 `oneclaw-management.mjs` 的构建可以使用管理页。
 

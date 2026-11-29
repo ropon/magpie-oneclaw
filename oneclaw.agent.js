@@ -5,7 +5,6 @@ export const agent = {
   config: "~/.oneclaw/config/magpie-agent.json",
   model: "model",
   ua: ["OneClaw-Desktop", "OneClaw-Agent"],
-  notice: "OneClaw reads this connection for its default model. Use a OneClaw build with Magpie Agent support.",
 };
 
 export function connect({ gateway }) {
