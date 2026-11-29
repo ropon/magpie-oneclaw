@@ -13,7 +13,7 @@ const date = new Intl.DateTimeFormat(chinese ? "zh-CN" : "en", { dateStyle: "med
 const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 5 });
 const fields = [["today", t("Today", "今天")], ["7d", t("Last 7 days", "最近 7 天")], ["30d", t("Last 30 days", "最近 30 天")], ["all", t("All time", "全部")], ["day", t("By date", "按日期")]];
 const sections = { models: t("Models", "模型"), usage: t("Usage", "用量"), sessions: t("Sessions", "会话") };
-let tab = "models";
+let tab = "usage";
 let generation = 0;
 let usageWindow = "7d";
 let usageDate;

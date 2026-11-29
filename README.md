@@ -1,6 +1,6 @@
 # OneClaw for Magpie
 
-在 Magpie 左侧的「插件 → OneClaw」管理模型账号，查看按天用量，以及浏览会话和请求上下文。
+在 Magpie 左侧打开 **插件 → OneClaw**。Agent 展开显示的行也可以从菜单选择 **OneClaw 用量与会话**。页面默认打开本地用量，也可以切换到会话或模型。OneClaw 直连模型时同样可以读取这些本地记录。
 
 ## 安装
 

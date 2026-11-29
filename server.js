@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 
 const dashboard = new URL("./dashboard/", import.meta.url);
+const icon = new URL("./page/oneclaw.png", import.meta.url);
 const operations = new Set(["models", "save-model", "default-model", "usage", "sessions", "session"]);
 const limit = 6;
 const packagedResources = process.platform === "darwin"
@@ -72,7 +73,7 @@ export default async function oneclawPage(_input, options = {}) {
     "Referrer-Policy": "no-referrer",
     "X-Content-Type-Options": "nosniff",
   };
-  const policy = `default-src 'none'; script-src 'self' http://${host}; style-src 'self' http://${host}; connect-src 'self' http://${host}; frame-ancestors 'self' wails://localhost http://wails.localhost; form-action 'none'; base-uri 'none'`;
+  const policy = `default-src 'none'; script-src 'self' http://${host}; style-src 'self' http://${host}; img-src 'self' http://${host}; connect-src 'self' http://${host}; frame-ancestors 'self' wails://localhost http://wails.localhost; form-action 'none'; base-uri 'none'`;
   const index = (await Bun.file(new URL("index.html", dashboard)).text()).replace("__ONECLAW_CAPABILITY__", token);
   let active = 0;
 
@@ -128,6 +129,7 @@ export default async function oneclawPage(_input, options = {}) {
       if (request.method !== "GET") return new Response("Method not allowed", { status: 405, headers });
       const contentHeaders = { ...headers, "Content-Security-Policy": policy };
       if (url.pathname === "/") return new Response(index, { headers: { ...contentHeaders, "Content-Type": "text/html; charset=utf-8" } });
+      if (url.pathname === "/oneclaw.png") return new Response(Bun.file(icon), { headers: contentHeaders });
       if (url.pathname === "/app.js" || url.pathname === "/style.css")
         return new Response(Bun.file(new URL(url.pathname.slice(1), dashboard)), { headers: contentHeaders });
       return new Response("Not found", { status: 404, headers });

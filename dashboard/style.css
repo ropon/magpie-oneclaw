@@ -33,7 +33,7 @@ body { margin: 0; background: var(--bg); color: var(--text); }
 .workspace { max-width: 1200px; padding: 24px 28px 48px; margin: auto; }
 .top, .toolbar, .actions, .row-title { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .top { gap: 12px; margin-bottom: 16px; }
-.brand-mark { display: grid; place-items: center; width: 32px; height: 32px; background: var(--accent-bg); color: var(--accent); border-radius: 8px; font-weight: 750; font-size: 18px; }
+.brand-mark { display: block; border-radius: 7px; }
 h1, h2, h3, p { margin: 0; }
 h1 { font-size: 23px; letter-spacing: -.025em; }
 h2 { font-size: 16px; font-weight: 650; }

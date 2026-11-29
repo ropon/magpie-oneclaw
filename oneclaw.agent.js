@@ -1,6 +1,7 @@
 export const agent = {
   id: "oneclaw",
   name: "OneClaw",
+  icon: "https://raw.githubusercontent.com/ropon/magpie-oneclaw/main/page/oneclaw.png",
   dir: "~/.oneclaw",
   config: "~/.oneclaw/config/magpie-agent.json",
   model: "model",
