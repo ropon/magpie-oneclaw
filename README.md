@@ -24,6 +24,14 @@ magpie plugin add github:ropon/magpie-oneclaw
 
 Node 需 22.19 或更新。省略 `profile` 时使用 OneClaw 默认 profile 或当前环境的 `ONECLAW_HOME`。服务默认绑定本机 3479，端口冲突时可用 `port` 调整。
 
+## 在 Agent 页面接入 OneClaw
+
+在 **Agent → OneClaw** 选择 Magpie 网关模型。支持此接入的 OneClaw 构建会从默认 profile 的 `~/.oneclaw/config/magpie-agent.json` 读取本地网关和模型，使用它作为默认模型。已有会话里为特定账号做的显式选择仍然有效。可以从 OneClaw 的模型菜单切回默认模型，或在 Magpie 的 Agent 页面断开连接来恢复 OneClaw 自己的默认账号。
+
+首条成功经过网关的模型请求会以 **OneClaw** 归入 Magpie 的原生「用量」，可在「请求」里按 Agent 和日期筛选。「会话」和「上下文」使用 OneClaw 随请求发送的会话标识。查看请求正文取决于 Magpie 的隐私与记录设置。直连模型和已有的本地会话仍可在「插件 → OneClaw」查看。插件的 `profile` 选项选择管理页读取的 profile，Agent 连接使用标准 profile。
+
+Agent 行选模型需要带 Magpie Agent 接入的 OneClaw Desktop 或非交互 CLI 构建。仅具备 `oneclaw-management.mjs` 的构建可以使用管理页。
+
 ## 功能
 
 - **模型**：添加或编辑自定义模型，设默认账号，从 Magpie 网关的模型目录选模型。模型配置和凭据由 OneClaw 保存。
@@ -34,4 +42,4 @@ Node 需 22.19 或更新。省略 `profile` 时使用 OneClaw 默认 profile 或
 
 ## English
 
-Install `github:ropon/magpie-oneclaw` in Magpie and open **Plugins → OneClaw**. The plugin needs a compatible OneClaw build or source checkout. It edits models through OneClaw's account API and reads the local session and usage journals. Choose a date in **Usage**, or click a day in the trend. **Sessions** includes the saved messages and per-request prompt context.
+Install `github:ropon/magpie-oneclaw` in Magpie. Select a gateway model in **Agent → OneClaw** with a compatible OneClaw build to use Magpie's native usage, request, and session views. Open **Plugins → OneClaw** to edit native model accounts or browse local usage and conversation history, including saved prompt context.

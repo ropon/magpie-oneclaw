@@ -1,12 +1,13 @@
 {
   "name": "magpie-page-oneclaw",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "license": "MIT",
-  "keywords": ["magpie-plugin", "magpie-page", "oneclaw"],
-  "description": "Manage OneClaw models and browse local usage and conversations.",
+  "keywords": ["magpie-plugin", "magpie-agent", "magpie-page", "oneclaw"],
+  "description": "Connect OneClaw as a Magpie Agent and manage its models, local usage, and conversations.",
   "main": "./server.js",
   "magpie": {
+    "agent": "./oneclaw.agent.js",
     "page": {
       "title": "OneClaw",
       "file": "page/index.html",
