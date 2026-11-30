@@ -4,6 +4,7 @@ import { access } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { autoSync } from "./auto-sync.js";
+import { managementCache } from "./management-cache.js";
 import { profilePath } from "./oneclaw-journal.js";
 import { syncUsage, usageBounds } from "./usage-sync.js";
 
@@ -81,12 +82,14 @@ export default async function oneclawPage(input, options = {}) {
   const index = (await Bun.file(new URL("index.html", dashboard)).text()).replace("__ONECLAW_CAPABILITY__", token);
   let active = 0;
   let syncing = false;
+  const manage = async operation => oneclaw(await command(options), options, operation);
+  const cache = managementCache(input.directory, profile, manage);
 
   async function sync(bounds, cancellation) {
     if (syncing) return;
     syncing = true;
     try {
-      const { accounts } = await oneclaw(await command(options), options, { operation: "models" });
+      const { accounts } = await manage({ operation: "models" });
       if (!Array.isArray(accounts)) throw Error("Invalid OneClaw model accounts");
       const timeout = AbortSignal.timeout(40_000);
       const signal = cancellation ? AbortSignal.any([cancellation, timeout]) : timeout;
@@ -125,6 +128,8 @@ export default async function oneclawPage(input, options = {}) {
         active++;
         try {
           const input = await request.json();
+          if (input?.operation === "usage-preview")
+            return Response.json(await cache.preview(), { headers: apiHeaders });
           if (input?.operation === "sync-state" || input?.operation === "set-auto-sync") {
             if (input.operation === "set-auto-sync") automatic.setEnabled(input.enabled);
             return Response.json(automatic.state(), { headers: apiHeaders });
@@ -148,7 +153,8 @@ export default async function oneclawPage(input, options = {}) {
               })) }, { headers: apiHeaders });
           }
           if (!operations.has(input?.operation)) return Response.json({ error: "Unknown operation" }, { status: 400, headers: apiHeaders });
-          return Response.json(await oneclaw(await command(options), options, input), { headers: apiHeaders });
+          const read = input.operation === "usage" || input.operation === "sessions" || input.operation === "session";
+          return Response.json(await (read ? cache.read(input) : manage(input)), { headers: apiHeaders });
         } catch (error) {
           return Response.json({ error: error.message || "OneClaw is unavailable" }, { status: 422, headers: apiHeaders });
         } finally {

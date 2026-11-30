@@ -3,7 +3,27 @@ const locale = params.get("lang") || "en";
 const chinese = locale.startsWith("zh");
 const t = (en, zh) => chinese ? zh : en;
 document.documentElement.lang = chinese ? "zh-CN" : "en";
-document.documentElement.dataset.appearance = params.get("appearance") === "dark" ? "dark" : "light";
+const themeKeys = ["bg", "card", "fg", "fg-2", "muted", "faint", "line", "accent", "accent-soft", "accent-fg", "green", "red", "amber", "font", "code"];
+function useTheme(dark, tokens) {
+  const root = document.documentElement;
+  root.dataset.appearance = dark ? "dark" : "light";
+  for (const key of themeKeys) {
+    const value = tokens[key];
+    if (typeof value === "string" && value.length < 500 && value && !/[{};]|url\s*\(/i.test(value)) {
+      root.style.setProperty("--magpie-" + key, value);
+      root.style.setProperty("--" + key, value);
+    } else {
+      root.style.removeProperty("--magpie-" + key);
+      root.style.removeProperty("--" + key);
+    }
+  }
+}
+useTheme(params.get("appearance") === "dark", Object.fromEntries(new URLSearchParams(location.hash.slice(1))));
+addEventListener("message", event => {
+  const data = event.data;
+  if (event.source === parent && data?.magpie === 1 && data.event === "theme" && data.data?.tokens)
+    useTheme(data.data.dark, data.data.tokens);
+});
 const token = document.querySelector('meta[name="oneclaw-capability"]').content;
 const main = document.querySelector("main");
 const tabs = document.querySelector("#tabs");
@@ -12,7 +32,7 @@ const number = new Intl.NumberFormat(chinese ? "zh-CN" : "en", { notation: "comp
 const date = new Intl.DateTimeFormat(chinese ? "zh-CN" : "en", { dateStyle: "medium", timeStyle: "short" });
 const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 5 });
 const fields = [["today", t("Today", "今天")], ["7d", t("Last 7 days", "最近 7 天")], ["30d", t("Last 30 days", "最近 30 天")], ["all", t("All time", "全部")], ["day", t("By date", "按日期")]];
-const sections = { models: t("Models", "模型"), usage: t("Usage", "用量"), sessions: t("Sessions", "会话") };
+const sections = { usage: t("Usage", "用量"), sessions: t("Sessions", "会话"), models: t("Models", "模型") };
 let tab = "usage";
 let generation = 0;
 let usageWindow = "7d";
@@ -21,7 +41,9 @@ let usageOffset = 0;
 let sessionOffset = 0;
 let search = "";
 let sessionId;
-let detailGeneration = 0;
+let reloadView;
+const usageResults = new Map();
+const sessionResults = new Map();
 
 function node(tag, value, className) {
   const element = document.createElement(tag);
@@ -80,6 +102,17 @@ function todayDate() {
 
 function timestamp(value) { return typeof value === "number" ? date.format(value) : "—"; }
 
+function remembered(cache, key, value) {
+  cache.delete(key);
+  cache.set(key, value);
+  if (cache.size > 10) cache.delete(cache.keys().next().value);
+  return value;
+}
+
+function loading(text, className = "loading") {
+  return message(text, className);
+}
+
 async function request(operation, payload = {}) {
   const response = await fetch("api/manage", {
     method: "POST",
@@ -93,21 +126,24 @@ async function request(operation, payload = {}) {
 }
 
 function nav() {
-  tabs.replaceChildren();
-  for (const [id, label] of Object.entries(sections)) {
-    const tabButton = button(label, () => open(id), id === tab ? "active" : "");
-    tabButton.id = `tab-${id}`;
-    tabButton.setAttribute("role", "tab");
-    tabButton.setAttribute("aria-selected", String(id === tab));
-    tabButton.setAttribute("aria-controls", "main");
-    tabs.append(tabButton);
+  if (!tabs.children.length) {
+    for (const [id, label] of Object.entries(sections)) {
+      const tabButton = button(label, () => open(id));
+      tabButton.id = `tab-${id}`;
+      tabButton.setAttribute("role", "tab");
+      tabButton.setAttribute("aria-controls", "main");
+      tabs.append(tabButton);
+    }
   }
+  for (const element of tabs.children) element.setAttribute("aria-selected", String(element.id === `tab-${tab}`));
   main.setAttribute("aria-labelledby", `tab-${tab}`);
 }
 
 function open(id) {
+  if (id === tab) return;
   tab = id;
   draw();
+  window.scrollTo(0, 0);
 }
 
 function setBusy(parent, action) {
@@ -124,17 +160,20 @@ function setBusy(parent, action) {
 async function draw() {
   const current = ++generation;
   nav();
-  main.replaceChildren(message(t("Loading…", "正在读取…")));
-  main.setAttribute("aria-busy", "true");
+  reloadView = draw;
+  if (tab === "usage" || tab === "sessions") {
+    const view = tab === "usage" ? usagePage() : sessionsPage();
+    main.replaceChildren(view.page);
+    reloadView = view.load;
+    void view.load();
+    return;
+  }
+  main.replaceChildren(loading(t("Loading models…", "正在读取模型…")));
   try {
-    const content = tab === "models" ? await modelsPage()
-      : tab === "usage" ? await usagePage()
-      : await sessionsPage();
+    const content = await modelsPage();
     if (generation === current) main.replaceChildren(content);
   } catch (error) {
     if (generation === current) main.replaceChildren(message(error.message, "error"));
-  } finally {
-    if (generation === current) main.setAttribute("aria-busy", "false");
   }
 }
 
@@ -157,7 +196,7 @@ async function modelsPage() {
     group(button(t("Add model", "添加模型"), () => edit(), "primary"),
       button(t("Use Magpie gateway", "使用 Magpie 网关"), useGateway)));
   page.append(toolbar, editor, rows);
-  for (const account of accounts) {
+  for (const account of [...accounts].sort((a, b) => Number(b.isDefault === true) - Number(a.isDefault === true))) {
     const row = node("article", undefined, "model-row");
     const info = node("div", undefined, "grow");
     const title = node("div", undefined, "row-title");
@@ -275,14 +314,7 @@ function table(headings, rows) {
   return wrap;
 }
 
-function selectUsageDate(date) {
-  usageDate = date;
-  usageWindow = "day";
-  usageOffset = 0;
-  draw();
-}
-
-function autoSyncPanel(initial) {
+function autoSyncPanel() {
   const panel = node("section", undefined, "card sync-panel");
   const toggle = node("input");
   toggle.type = "checkbox";
@@ -341,44 +373,53 @@ function autoSyncPanel(initial) {
       watch();
     }
   });
-  render(initial);
-  watch();
+  toggle.disabled = true;
+  request("sync-state")
+    .then(render, error => render({ enabled: false, error: error.message }))
+    .finally(() => { toggle.disabled = false; watch(); });
   return panel;
 }
 
-async function usagePage() {
-  const range = { window: usageWindow, date: usageWindow === "day" ? usageDate : undefined };
-  const [data, auto] = await Promise.all([
-    request("usage", { ...range, offset: usageOffset }),
-    request("sync-state").catch(error => ({ enabled: false, error: error.message })),
-  ]);
+function usagePage() {
   const page = node("section");
   const bar = node("div", undefined, "toolbar");
-  const period = select(fields, usageWindow);
+  const period = node("div", undefined, "segments");
+  period.setAttribute("role", "group");
   period.setAttribute("aria-label", t("Usage window", "用量时间范围"));
-  period.addEventListener("change", () => {
-    usageWindow = period.value;
-    if (usageWindow === "day") usageDate ??= todayDate();
+  const dateInput = node("input");
+  dateInput.type = "date";
+  dateInput.setAttribute("aria-label", t("Date", "日期"));
+  dateInput.max = todayDate();
+  const range = () => ({ window: usageWindow, date: usageWindow === "day" ? usageDate : undefined });
+  const summary = node("div");
+  const requests = node("div");
+  const freshness = node("div", undefined, "freshness");
+  freshness.setAttribute("role", "status");
+  let revision = 0;
+  let shownSummary;
+  let shownKey;
+
+  function choose(window, date) {
+    usageWindow = window;
+    usageDate = date || usageDate || todayDate();
     usageOffset = 0;
-    draw();
-  });
-  const controls = group(period);
-  if (usageWindow === "day") {
-    const dateInput = node("input");
-    dateInput.type = "date";
-    dateInput.value = usageDate;
-    dateInput.max = todayDate();
-    dateInput.setAttribute("aria-label", t("Date", "日期"));
-    dateInput.addEventListener("change", () => {
-      if (dateInput.value && dateInput.validity.valid) selectUsageDate(dateInput.value);
-    });
-    controls.append(dateInput);
+    void load();
   }
+  for (const [id, label] of fields) {
+    const chip = button(label, () => choose(id));
+    chip.dataset.window = id;
+    period.append(chip);
+  }
+  dateInput.addEventListener("change", () => {
+    if (dateInput.value && dateInput.validity.valid) choose("day", dateInput.value);
+  });
+  const syncSettings = node("details", undefined, "sync-settings");
+  syncSettings.append(node("summary", t("Sync settings", "同步设置")), autoSyncPanel());
   const syncStatus = node("div");
   const sync = setBusy(syncStatus, async () => {
     syncStatus.replaceChildren(message(t("Syncing direct usage…", "正在同步直连用量…")));
     try {
-      const { accepted, skipped, covered, unknown } = await request("sync-usage", range);
+      const { accepted, skipped, covered, unknown } = await request("sync-usage", range());
       syncStatus.replaceChildren(message(t(
         `${fmt(accepted)} added to Magpie Requests · ${fmt(skipped + covered)} already recorded or handled by Magpie · ${fmt(unknown)} without enough source or usage information.`,
         `已同步 ${fmt(accepted)} 条到 Magpie「请求」 · ${fmt(skipped + covered)} 条已有记录或由网关统计 · ${fmt(unknown)} 条缺少来源或用量信息。`,
@@ -390,10 +431,85 @@ async function usagePage() {
   });
   const syncButton = button(t("Sync direct usage to Magpie", "同步直连用量到 Magpie"), sync);
   syncButton.title = t("Syncs the selected time range to Usage → Requests", "同步当前时间范围到「用量 → 请求」");
-  controls.append(syncButton);
-  bar.append(node("h2", t("OneClaw usage", "OneClaw 用量")), controls);
-  page.append(bar, syncStatus);
-  page.append(autoSyncPanel(auto));
+  bar.append(node("h2", t("Usage overview", "用量概览")), syncButton);
+  const filters = group(period, dateInput, syncSettings);
+  filters.classList.add("usage-filters");
+  page.append(bar, filters, freshness, syncStatus, summary, requests);
+
+  function renderSummary(data, isPreview) {
+    shownSummary = data;
+    summary.replaceChildren(usageSummary(data, day => choose("day", day)));
+    if (isPreview) freshness.textContent = t(
+      `Showing saved totals from ${timestamp(data.readAt)} · refreshing…`,
+      `显示 ${timestamp(data.readAt)} 的汇总 · 正在更新…`,
+    );
+  }
+
+  function renderRequests(data) {
+    requests.replaceChildren(data.totalRows ? usageRequests(data, offset => {
+      usageOffset = offset;
+      void load();
+    }) : message(t("No requests in this window.", "这个时间范围内没有请求。"), "empty"));
+  }
+
+  async function load(force = false) {
+    const current = ++revision;
+    const selection = range();
+    const offset = usageOffset;
+    const key = JSON.stringify([selection.window, selection.date, selection.window === "today" ? todayDate() : undefined]);
+    const pageKey = `${key}:${offset}`;
+    for (const chip of period.children) chip.setAttribute("aria-pressed", String(chip.dataset.window === selection.window));
+    dateInput.hidden = selection.window !== "day";
+    dateInput.value = selection.date || "";
+    if (shownKey !== key) {
+      shownKey = key;
+      shownSummary = undefined;
+      summary.replaceChildren();
+    }
+    const cached = usageResults.get(pageKey);
+    if (cached) {
+      renderSummary(cached, false);
+      renderRequests(cached);
+    } else {
+      if (!shownSummary) summary.replaceChildren(usageSkeleton());
+      requests.replaceChildren(...(offset ? [loading(t("Loading this page…", "正在读取这一页…"), "empty loading")] : []));
+    }
+    freshness.textContent = t("Reading usage…", "正在读取用量…");
+    if (!cached && !shownSummary && selection.window === "7d" && offset === 0) {
+      request("usage-preview").then(preview => {
+        if (preview && current === revision && page.isConnected && !shownSummary) renderSummary(preview, true);
+      }).catch(() => {});
+    }
+    try {
+      const data = await request("usage", { ...selection, offset, refresh: force });
+      remembered(usageResults, pageKey, data);
+      if (current !== revision || !page.isConnected) return;
+      renderSummary(data, false);
+      renderRequests(data);
+      freshness.textContent = t(`Updated ${timestamp(data.readAt)}`, `更新于 ${timestamp(data.readAt)}`);
+    } catch (error) {
+      if (current !== revision || !page.isConnected) return;
+      freshness.replaceChildren(message(error.message, "error"));
+      if (!shownSummary) summary.replaceChildren();
+      requests.append(button(t("Try again", "重试"), () => void load(true)));
+    }
+  }
+  return { page, load };
+}
+
+function usageSkeleton() {
+  const stats = node("div", undefined, "stats skeleton");
+  stats.setAttribute("aria-hidden", "true");
+  for (let i = 0; i < 4; i++) {
+    const card = node("div", undefined, "stat");
+    card.append(node("span"), node("strong"));
+    stats.append(card);
+  }
+  return stats;
+}
+
+function usageSummary(data, selectDay) {
+  const overview = node("div");
   const stats = node("div", undefined, "stats");
   const estimated = data.metrics?.estimatedCostUsd;
   const cost = data.metrics?.costUsd;
@@ -407,18 +523,19 @@ async function usagePage() {
     card.append(node("span", label), node("strong", value));
     stats.append(card);
   }
-  page.append(stats);
+  overview.append(stats);
   if (data.unavailable || data.untrackedSessions || data.totals.reported < data.totals.requests)
-    page.append(message(t("Some requests or older sessions have incomplete usage records.", "部分请求或旧会话的用量记录不完整。")));
-  if (!data.totalRows) { page.append(message(t("No requests in this window.", "这个时间范围内没有请求。"))); return page; }
+    overview.append(message(t("Some requests or older sessions have incomplete usage records.", "部分请求或旧会话的用量记录不完整。"), "usage-warning"));
+  if (!data.totalRows) return overview;
 
-  if (usageWindow !== "day" && data.days.length > 1) {
+  const extras = node("div", undefined, "usage-panels");
+  if (data.days.length > 1) {
     const days = data.days.slice(-31);
     const max = Math.max(1, ...days.map(day => day.total));
     const trend = node("div", undefined, "days");
     for (const day of days) {
       const label = `${day.date} · ${fmt(day.total)} tokens`;
-      const column = button("", () => selectUsageDate(day.date), "day");
+      const column = button("", () => selectDay(day.date), "day");
       column.title = label;
       column.setAttribute("aria-label", label);
       const track = node("span", undefined, "day-track");
@@ -428,12 +545,17 @@ async function usagePage() {
       column.append(track, node("span", day.date.slice(5)));
       trend.append(column);
     }
-    page.append(box(t("Daily usage", "每日用量"), trend));
+    extras.append(box(t("Daily usage", "每日用量"), trend));
   }
   const modelRows = data.models.slice(0, 15).map(model => [model.model, fmt(model.requests), model.reported ? fmt(model.input) : "—", model.reported ? fmt(model.output) : "—", model.cacheReadReported ? fmt(model.cacheRead) : "—"]);
-  page.append(box(t("By model", "模型用量"), table([
+  extras.append(box(t("By model", "模型用量"), table([
     t("Model", "模型"), t("Requests", "请求"), t("Input", "输入"), t("Output", "输出"), t("Cache read", "缓存读取"),
   ], modelRows)));
+  overview.append(extras);
+  return overview;
+}
+
+function usageRequests(data, go) {
   const requests = data.rows.map(row => [
     timestamp(row.startedAt),
     button(row.title || row.sessionId, () => { search = ""; sessionOffset = 0; sessionId = row.sessionId; open("sessions"); }, "text-button"),
@@ -441,104 +563,218 @@ async function usagePage() {
     fmt(row.inputTokens), fmt(row.outputTokens),
     row.cost === undefined ? "—" : (row.estimatedCost ? "≈ " : "") + money.format(row.cost),
   ]);
-  page.append(box(t("Requests", "请求明细"), table([
+  const card = box(t("Requests", "请求明细"), table([
     t("Time", "时间"), t("Session", "会话"), t("Model", "模型"), t("Input", "输入"), t("Output", "输出"), t("Cost", "费用"),
-  ], requests), pagination(usageOffset, data.totalRows, offset => { usageOffset = offset; draw(); })));
-  return page;
+  ], requests));
+  if (data.totalRows > 30) card.append(pagination(data.offset, data.totalRows, go));
+  return card;
 }
 
-async function sessionsPage() {
-  const data = await request("sessions", { offset: sessionOffset, query: search });
+function sessionsPage() {
   const page = node("section");
-  const toolbar = node("div", undefined, "toolbar");
+  const layout = node("div", undefined, "sessions-layout");
+  const sidebar = node("div", undefined, "session-list");
+  const sidebarHead = node("div", undefined, "session-list-head");
+  const count = node("span", undefined, "muted");
+  const list = node("div", undefined, "session-rows");
+  const listPager = node("div", undefined, "session-list-footer");
+  const detail = node("div", undefined, "session-detail");
+  const back = button(t("‹ Sessions", "‹ 返回会话"), () => {
+    delete layout.dataset.detail;
+    list.querySelector('[aria-current="true"]')?.focus();
+  }, "session-back quiet");
   const searchField = node("input");
   searchField.type = "search";
   searchField.value = search;
-  searchField.placeholder = t("Search title or project path", "搜索标题或项目路径");
+  searchField.placeholder = t("Search sessions", "搜索会话");
   searchField.setAttribute("aria-label", searchField.placeholder);
-  toolbar.append(node("h2", sections.sessions), searchField);
+  searchField.title = t("Search by title or project path", "按标题或项目路径搜索");
+  sidebarHead.append(group(node("h2", sections.sessions), count), searchField);
+  sidebar.append(sidebarHead, list, listPager);
+  const detailPane = node("div", undefined, "session-pane");
+  detailPane.append(back, detail);
+  layout.append(sidebar, detailPane);
+  page.append(layout);
+  let listRevision = 0;
+  let detailRevision = 0;
+  let searchTimer;
+
   function filter() {
-    search = searchField.value;
+    clearTimeout(searchTimer);
+    if (!page.isConnected) return;
+    const query = searchField.value.trim();
+    if (search === query) return;
+    search = query;
+    detailRevision++;
     sessionId = undefined;
     sessionOffset = 0;
-    draw();
+    delete layout.dataset.detail;
+    void load();
   }
+  searchField.addEventListener("input", event => {
+    if (event.isComposing) return;
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(filter, 180);
+  });
+  searchField.addEventListener("compositionend", filter);
   searchField.addEventListener("keydown", event => {
     if (event.key === "Enter" && !event.isComposing) filter();
   });
   searchField.addEventListener("search", () => { if (searchField.value === "" && search) filter(); });
-  toolbar.append(button(t("Search", "搜索"), filter));
-  page.append(toolbar);
-  const layout = node("div", undefined, "sessions-layout");
-  const list = node("div", undefined, "session-list");
-  const detail = node("div", undefined, "session-detail");
-  function choose(id) {
+
+  function highlight() {
+    for (const row of list.querySelectorAll("[data-session]"))
+      row.setAttribute("aria-current", String(row.dataset.session === sessionId));
+  }
+
+  function choose(id, show, title) {
     sessionId = id;
-    for (const row of list.querySelectorAll("[data-session]")) row.setAttribute("aria-current", String(row.dataset.session === id));
-    detailPage(detail, id);
+    if (show) {
+      layout.dataset.detail = "true";
+      window.scrollTo(0, 0);
+    }
+    highlight();
+    void loadDetail(id, {}, title);
   }
-  for (const session of data.sessions) {
-    const row = button("", () => choose(session.id), "session-row");
-    row.dataset.session = session.id;
-    row.append(node("strong", session.title || t("Untitled session", "未命名会话")),
-      node("span", session.cwd, "ellipsis"), node("span", timestamp(session.updatedAt)));
-    list.append(row);
+
+  async function loadDetail(id, options, title) {
+    const { before, offset = 0, showPrompts, refresh } = options;
+    const current = ++detailRevision;
+    const key = JSON.stringify([id, before, offset]);
+    const cached = sessionResults.get(key);
+    const update = data => {
+      const open = detail.querySelector(".prompts")?.open && detail.dataset.session === id;
+      detail.dataset.session = id;
+      detail.replaceChildren(sessionDetail(data, before, offset, showPrompts ?? open, next => void loadDetail(id, next)));
+    };
+    if (cached) update(cached);
+    else if (detail.dataset.session !== id || !detail.children.length) {
+      const pending = loading(t("Loading session…", "正在读取会话…"), "empty loading");
+      detail.replaceChildren(...(title ? [node("h2", title)] : []), pending);
+    }
+    detail.setAttribute("aria-busy", "true");
+    try {
+      const data = await request("session", { id, before, offset, refresh });
+      if (current !== detailRevision || !page.isConnected) return;
+      if (!cached || cached.readAt !== data.readAt) update(remembered(sessionResults, key, data));
+    } catch (error) {
+      if (current !== detailRevision || !page.isConnected) return;
+      detail.querySelector(".detail-retry")?.remove();
+      const retry = node("div", undefined, "detail-retry");
+      retry.append(message(error.message, "error"), button(t("Try again", "重试"),
+        () => void loadDetail(id, { ...options, refresh: true })));
+      if (cached || detail.dataset.session === id) detail.prepend(retry);
+      else detail.replaceChildren(retry);
+    } finally {
+      if (current === detailRevision) detail.setAttribute("aria-busy", "false");
+    }
   }
-  if (data.sessions.length) list.append(pagination(data.offset, data.total, offset => { sessionOffset = offset; sessionId = undefined; draw(); }));
-  else list.append(message(t("No matching sessions.", "没有找到会话。")));
-  layout.append(list, detail);
-  page.append(layout);
-  if (sessionId || data.sessions[0]) choose(sessionId || data.sessions[0].id);
-  else detail.append(message(t("Select a session to view its messages and prompt details.", "选择一个会话，查看消息和提示词详情。")));
-  return page;
+
+  async function load(force = false) {
+    const current = ++listRevision;
+    if (!list.children.length) list.append(loading(t("Loading sessions…", "正在读取会话…"), "empty loading"));
+    list.setAttribute("aria-busy", "true");
+    if (sessionId && (force || detail.dataset.session !== sessionId)) {
+      if (!detail.children.length) layout.dataset.detail = "true";
+      void loadDetail(sessionId, { refresh: force });
+    }
+    try {
+      const data = await request("sessions", { offset: sessionOffset, query: search, refresh: force });
+      if (current !== listRevision || !page.isConnected) return;
+      count.textContent = fmt(data.total);
+      const fragment = document.createDocumentFragment();
+      for (const session of data.sessions) {
+        const title = session.title || t("Untitled session", "未命名会话");
+        const row = button("", () => choose(session.id, true, title), "session-row");
+        row.dataset.session = session.id;
+        const project = node("span", session.cwd.split(/[/\\]/).filter(Boolean).at(-1) || session.cwd, "ellipsis");
+        project.title = session.cwd;
+        const meta = group(project, node("time", timestamp(session.updatedAt)));
+        meta.className = "session-meta";
+        row.append(node("strong", title), meta);
+        fragment.append(row);
+      }
+      list.replaceChildren(data.sessions.length ? fragment : message(t("No matching sessions.", "没有找到会话。"), "empty"));
+      listPager.replaceChildren(...(data.total > 30 ? [pagination(data.offset, data.total, offset => {
+        sessionOffset = offset;
+        void load();
+        list.scrollTop = 0;
+      })] : []));
+      listPager.hidden = !listPager.children.length;
+      if (!sessionId && data.sessions[0]) choose(data.sessions[0].id, false, data.sessions[0].title);
+      else if (!sessionId) {
+        detailRevision++;
+        delete detail.dataset.session;
+        detail.setAttribute("aria-busy", "false");
+        detail.replaceChildren(message(t("Select a session to view its messages.", "选择会话查看消息。"), "empty"));
+      }
+      highlight();
+    } catch (error) {
+      if (current !== listRevision || !page.isConnected) return;
+      list.replaceChildren(message(error.message, "error"), button(t("Try again", "重试"), () => void load(true)));
+    } finally {
+      if (current === listRevision) list.setAttribute("aria-busy", "false");
+    }
+  }
+  return { page, load };
 }
 
-async function detailPage(parent, id, before, promptOffset = 0, showPrompts = false) {
-  const current = ++detailGeneration;
-  parent.replaceChildren(message(t("Loading session…", "正在读取会话…")));
-  try {
-    const data = await request("session", { id, before, offset: promptOffset });
-    if (detailGeneration !== current) return;
-    const header = node("div", undefined, "detail-heading");
-    header.append(node("h2", data.session.title || t("Untitled session", "未命名会话")),
-      node("div", data.session.cwd, "muted wrap"));
-    const prompts = node("details", undefined, "card prompts");
-    prompts.open = showPrompts;
-    prompts.append(node("summary", t("Prompt details", "提示词详情")));
-    const stored = data.entries.filter(entry => entry.role === "system");
-    if (stored.length) {
-      prompts.append(node("h3", t("Saved system context", "已保存的系统上下文")));
-      for (const entry of stored) prompts.append(node("pre", entry.content + (entry.truncated ? "…" : "")));
+function sessionDetail(data, before, promptOffset, showPrompts, navigate) {
+  const content = document.createDocumentFragment();
+  const header = node("header", undefined, "detail-heading");
+  header.append(node("h2", data.session.title || t("Untitled session", "未命名会话")),
+    node("div", data.session.cwd, "muted wrap"), node("time", timestamp(data.session.updatedAt), "muted"));
+  const prompts = node("details", undefined, "prompts");
+  prompts.open = Boolean(showPrompts);
+  prompts.append(node("summary", t("Prompt details", "提示词详情")));
+  const promptBody = node("div", undefined, "prompt-body");
+  const runtimeSource = entry => entry.role === "user" ?
+    /^\[Runtime context[:;] not a new user task\]\n\[Context source: ([a-z][a-z0-9_.-]{0,100})\]\n/i.exec(entry.content)?.[1] : undefined;
+  const stored = data.entries.filter(entry => entry.role === "system" || runtimeSource(entry));
+  if (stored.length) {
+    promptBody.append(node("h3", t("Saved system context", "已保存的系统上下文")));
+    for (const entry of stored) {
+      const item = node("details", undefined, "context-frame");
+      const source = runtimeSource(entry);
+      item.append(node("summary", source || t("System prompt", "系统提示词")),
+        node("pre", entry.content + (entry.truncated ? "…" : "")));
+      promptBody.append(item);
     }
-    const items = data.requests.map(row => [
-      timestamp(row.startedAt), row.model || "—", fmt(row.prompt.messages),
-      row.prompt.sources?.join(", ") || "—", row.prompt.reasons?.join(", ") || "—",
-    ]);
-    if (items.length)
-      prompts.append(table([t("Time", "时间"), t("Model", "模型"), t("Messages", "消息数"), t("Sources", "来源"), t("Context changes", "上下文变化")], items),
-        pagination(promptOffset, data.requestsTotal, offset => detailPage(parent, id, before, offset, true)));
-    else prompts.append(message(t("No request context in this session.", "该会话没有请求上下文记录。")));
-    if (data.unavailable) prompts.append(message(t("Some older request context is unavailable.", "部分旧请求的上下文不可用。")));
-    const transcript = node("div", undefined, "transcript");
-    for (const entry of data.entries) {
-      if (entry.role === "system") continue;
-      const labels = { user: t("User prompt", "用户提示词"), assistant: t("OneClaw", "OneClaw"), tool: t("Tool result", "工具结果") };
-      const item = node("article", undefined, `message ${entry.role}`);
-      item.append(node("strong", labels[entry.role] || entry.role));
-      if (entry.content) item.append(node("pre", entry.content + (entry.truncated ? "…" : "")));
-      if (entry.tools?.length) item.append(node("div", entry.tools.join(" · "), "tools"));
-      transcript.append(item);
-    }
-    if (!transcript.childNodes.length) transcript.append(message(t("No saved messages.", "没有已保存的消息。")));
-    const pages = group();
-    if (data.before !== undefined) pages.append(button(t("Older messages", "更早的消息"), () => detailPage(parent, id, data.before, promptOffset, prompts.open)));
-    if (before !== undefined) pages.append(button(t("Latest messages", "最新的消息"), () => detailPage(parent, id, undefined, promptOffset, prompts.open)));
-    parent.replaceChildren(header, prompts, pages, transcript);
-  } catch (error) {
-    if (detailGeneration === current) parent.replaceChildren(message(error.message, "error"));
   }
+  const items = data.requests.map(row => [
+    timestamp(row.startedAt), row.model || "—", fmt(row.prompt.messages),
+    row.prompt.sources?.join(", ") || "—", row.prompt.reasons?.join(", ") || "—",
+  ]);
+  if (items.length)
+    promptBody.append(table([t("Time", "时间"), t("Model", "模型"), t("Messages", "消息数"), t("Sources", "来源"), t("Context changes", "上下文变化")], items));
+  if (data.requestsTotal > 30)
+    promptBody.append(pagination(promptOffset, data.requestsTotal, offset => navigate({ before, offset, showPrompts: true })));
+  if (!items.length) promptBody.append(message(t("No request context in this session.", "该会话没有请求上下文记录。")));
+  if (data.unavailable) promptBody.append(message(t("Some older request context is unavailable.", "部分旧请求的上下文不可用。")));
+  prompts.append(promptBody);
+  const transcript = node("div", undefined, "transcript");
+  for (const entry of data.entries) {
+    if (entry.role === "system" || runtimeSource(entry)) continue;
+    const labels = { user: t("You", "你"), assistant: "OneClaw", tool: t("Tool result", "工具结果") };
+    const tool = entry.role === "tool";
+    const item = node(tool ? "details" : "article", undefined, `message ${entry.role}`);
+    const byline = node(tool ? "summary" : "header", undefined, "message-meta");
+    byline.append(node("strong", labels[entry.role] || entry.role));
+    if (entry.createdAt) byline.append(node("time", timestamp(entry.createdAt)));
+    item.append(byline);
+    if (entry.content) item.append(node("pre", entry.content + (entry.truncated ? "…" : "")));
+    if (entry.tools?.length) item.append(node("div", entry.tools.join(" · "), "tools"));
+    transcript.append(item);
+  }
+  if (!transcript.childNodes.length) transcript.append(message(t("No saved messages.", "没有已保存的消息。")));
+  const pages = group();
+  pages.classList.add("transcript-pages");
+  if (data.before !== undefined) pages.append(button(t("Older messages", "更早的消息"), () => navigate({ before: data.before, offset: promptOffset })));
+  if (before !== undefined) pages.append(button(t("Latest messages", "最新的消息"), () => navigate({ offset: promptOffset })));
+  content.append(header, prompts, pages, transcript);
+  return content;
 }
 
 refresh.textContent = t("Refresh", "刷新");
-refresh.addEventListener("click", draw);
+refresh.addEventListener("click", () => void reloadView(true));
 draw();
