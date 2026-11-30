@@ -121,7 +121,15 @@ async function request(operation, payload = {}) {
     body: JSON.stringify({ operation, ...payload }),
   });
   const data = await response.json();
-  if (!response.ok) throw Error(data.error || t("OneClaw request failed", "OneClaw 请求失败"));
+  if (!response.ok) {
+    const setup = {
+      oneclaw_not_found: "未检测到 OneClaw 桌面端。请安装并打开一次 OneClaw，再回到这里重试。",
+      oneclaw_build_unsupported: "已检测到 OneClaw 桌面端。请更新到支持 Magpie 管理的 OneClaw 安装包，再回到这里重试。",
+      oneclaw_source_missing: "开发配置指向的源码没有 OneClaw 管理入口。",
+    };
+    throw Error((chinese && Object.hasOwn(setup, data.code) ? setup[data.code] : data.error) ||
+      t("OneClaw request failed", "OneClaw 请求失败"));
+  }
   return data;
 }
 

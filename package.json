@@ -1,6 +1,6 @@
 {
   "name": "magpie-page-oneclaw",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "type": "module",
   "license": "MIT",
   "keywords": ["magpie", "magpie-plugin", "magpie-agent", "magpie-page", "oneclaw"],
@@ -18,7 +18,6 @@
     },
     "actions": [
       { "id": "local-oneclaw-history", "menu": "agent", "title": "OneClaw usage and sessions", "titles": { "zh": "OneClaw 用量与会话" } }
-    ],
-    "options": { "port": 3479, "oneclawResources": "", "oneclawSource": "", "nodeExecutable": "", "profile": "" }
+    ]
   }
 }

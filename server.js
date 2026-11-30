@@ -1,10 +1,9 @@
 import { execFile } from "node:child_process";
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { access } from "node:fs/promises";
-import { homedir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute } from "node:path";
 import { autoSync } from "./auto-sync.js";
 import { managementCache } from "./management-cache.js";
+import { InstallationError, managementCommand } from "./oneclaw-installation.js";
 import { profilePath } from "./oneclaw-journal.js";
 import { syncUsage, usageBounds } from "./usage-sync.js";
 
@@ -12,28 +11,6 @@ const dashboard = new URL("./dashboard/", import.meta.url);
 const icon = new URL("./page/oneclaw.png", import.meta.url);
 const operations = new Set(["models", "save-model", "default-model", "usage", "sessions", "session"]);
 const limit = 6;
-const packagedResources = process.platform === "darwin"
-  ? ["/Applications/OneClaw.app/Contents/Resources", join(homedir(), "Applications/OneClaw.app/Contents/Resources")]
-  : process.platform === "win32" && process.env.LOCALAPPDATA
-    ? [join(process.env.LOCALAPPDATA, "Programs", "OneClaw", "resources")]
-    : [];
-
-async function command(options) {
-  if (options.oneclawSource) {
-    const source = options.oneclawSource;
-    return [options.nodeExecutable || "node", join(source, "packages/host/src/management.ts"), source];
-  }
-  const locations = options.oneclawResources ? [options.oneclawResources] : packagedResources;
-  for (const resources of locations) {
-    const entry = join(resources, "oneclaw-runtime", "oneclaw-management.mjs");
-    try {
-      await access(entry);
-      return [options.nodeExecutable || join(resources, "bin", process.platform === "win32" ? "node.exe" : "node"), entry, resources];
-    } catch { /* Try the next installed app. */ }
-  }
-  throw Error("OneClaw management was not found. Install a build with oneclaw-management or set oneclawSource in the plugin options.");
-}
-
 function oneclaw([node, entry, cwd], options, request) {
   const env = { ...process.env };
   for (const key of Object.keys(env)) {
@@ -82,7 +59,7 @@ export default async function oneclawPage(input, options = {}) {
   const index = (await Bun.file(new URL("index.html", dashboard)).text()).replace("__ONECLAW_CAPABILITY__", token);
   let active = 0;
   let syncing = false;
-  const manage = async operation => oneclaw(await command(options), options, operation);
+  const manage = async operation => oneclaw(await managementCommand(options), options, operation);
   const cache = managementCache(input.directory, profile, manage);
 
   async function sync(bounds, cancellation) {
@@ -156,7 +133,10 @@ export default async function oneclawPage(input, options = {}) {
           const read = input.operation === "usage" || input.operation === "sessions" || input.operation === "session";
           return Response.json(await (read ? cache.read(input) : manage(input)), { headers: apiHeaders });
         } catch (error) {
-          return Response.json({ error: error.message || "OneClaw is unavailable" }, { status: 422, headers: apiHeaders });
+          return Response.json({
+            error: error.message || "OneClaw is unavailable",
+            ...(error instanceof InstallationError ? { code: error.code } : {}),
+          }, { status: 422, headers: apiHeaders });
         } finally {
           active--;
         }
