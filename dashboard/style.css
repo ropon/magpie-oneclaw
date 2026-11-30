@@ -76,6 +76,12 @@ button.text-button:hover { text-decoration: underline; }
 }
 .card { margin: 0 0 14px; padding: 15px 16px; }
 .card > h2, .card > h3 { margin-bottom: 10px; }
+.sync-panel { display: grid; gap: 5px; padding-block: 11px; }
+.sync-toggle { display: flex; flex-direction: row-reverse; justify-content: flex-end; align-items: center; gap: 8px; width: fit-content; cursor: pointer; font-weight: 650; }
+.sync-toggle input { min-height: 0; margin: 0; accent-color: var(--accent); }
+.sync-status { color: var(--muted); font-size: 13px; }
+.sync-status:empty { display: none; }
+.sync-error { color: var(--error); }
 .model-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 13px 15px; }
 .model-row + .model-row, .session-row + .session-row { border-top: 1px solid var(--border); }
 .badge { border-radius: 99px; background: var(--accent-bg); color: var(--accent); padding: 1px 8px; font-size: 12px; white-space: nowrap; }

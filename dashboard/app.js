@@ -282,9 +282,76 @@ function selectUsageDate(date) {
   draw();
 }
 
+function autoSyncPanel(initial) {
+  const panel = node("section", undefined, "card sync-panel");
+  const toggle = node("input");
+  toggle.type = "checkbox";
+  const label = labeled(t("Automatically sync direct usage", "自动同步直连用量"), toggle);
+  label.className = "sync-toggle";
+  const status = node("div", undefined, "sync-status");
+  status.setAttribute("role", "status");
+  panel.append(label, node("p", t(
+    "While the Magpie plugin is running, check the past 7 days every 10 minutes. Find synced requests under Usage → Requests → OneClaw.",
+    "Magpie 插件运行时，每 10 分钟检查最近 7 天。在「用量 → 请求」中选择 OneClaw 查看同步结果。",
+  ), "muted"), status);
+
+  let timer;
+  let revision = 0;
+  function render(state) {
+    toggle.checked = state.enabled;
+    const last = state.result;
+    status.replaceChildren();
+    if (state.error) status.append(node("p", state.error, "sync-error"));
+    if (state.running) status.append(node("p", t("Syncing direct usage…", "正在同步直连用量…")));
+    else if (state.enabled && !last && !state.error) status.append(node("p", t("Waiting for the first sync…", "等待首次同步…")));
+    if (last) status.append(node("p", t(
+      `Last sync ${timestamp(last.time)} · ${fmt(last.accepted)} added · ${fmt(last.skipped + last.covered)} already recorded or handled by Magpie · ${fmt(last.unknown)} without enough source or usage information.`,
+      `上次同步 ${timestamp(last.time)} · 新增 ${fmt(last.accepted)} 条 · 已有记录或由网关统计 ${fmt(last.skipped + last.covered)} 条 · 缺少来源或用量信息 ${fmt(last.unknown)} 条。`,
+    )));
+  }
+
+  function watch() {
+    clearTimeout(timer);
+    if (!toggle.checked) return;
+    timer = setTimeout(async () => {
+      if (!panel.isConnected || toggle.disabled) return;
+      const current = revision;
+      try {
+        const state = await request("sync-state");
+        if (revision === current) render(state);
+      } catch (error) {
+        if (revision === current) status.replaceChildren(node("p", error.message, "sync-error"));
+      } finally {
+        if (revision === current) watch();
+      }
+    }, 8_000);
+  }
+
+  toggle.addEventListener("change", async () => {
+    revision++;
+    clearTimeout(timer);
+    toggle.disabled = true;
+    const enabled = toggle.checked;
+    try { render(await request("set-auto-sync", { enabled })); }
+    catch (error) {
+      toggle.checked = !enabled;
+      status.replaceChildren(node("p", error.message, "sync-error"));
+    } finally {
+      toggle.disabled = false;
+      watch();
+    }
+  });
+  render(initial);
+  watch();
+  return panel;
+}
+
 async function usagePage() {
   const range = { window: usageWindow, date: usageWindow === "day" ? usageDate : undefined };
-  const data = await request("usage", { ...range, offset: usageOffset });
+  const [data, auto] = await Promise.all([
+    request("usage", { ...range, offset: usageOffset }),
+    request("sync-state").catch(error => ({ enabled: false, error: error.message })),
+  ]);
   const page = node("section");
   const bar = node("div", undefined, "toolbar");
   const period = select(fields, usageWindow);
@@ -326,6 +393,7 @@ async function usagePage() {
   controls.append(syncButton);
   bar.append(node("h2", t("OneClaw usage", "OneClaw 用量")), controls);
   page.append(bar, syncStatus);
+  page.append(autoSyncPanel(auto));
   const stats = node("div", undefined, "stats");
   const estimated = data.metrics?.estimatedCostUsd;
   const cost = data.metrics?.costUsd;

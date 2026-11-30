@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, open, readdir, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join, normalize } from "node:path";
 
 const sessionId = /^[a-z0-9-]{1,80}$/;
 const digest = /^[a-f0-9]{64}$/;
@@ -177,13 +177,17 @@ async function requestEndpoint(journal, row) {
   }
 }
 
-export async function* localRequests(profile, bounds, signal) {
+export function profilePath(profile) {
   const home = homedir();
   const configured = profile || process.env.ONECLAW_HOME;
   const rootPath = configured === "~" ? home : /^~[/\\]/.test(configured || "") ? join(home, configured.slice(2))
     : configured || join(home, process.env.ONECLAW_ENV === "development" ? ".oneclaw-dev" : ".oneclaw");
   if (!isAbsolute(rootPath)) throw Error("OneClaw profile must be an absolute local path");
-  const root = await realpath(rootPath);
+  return normalize(rootPath);
+}
+
+export async function* localRequests(profile, bounds, signal) {
+  const root = await realpath(profilePath(profile));
   const catalogs = await Promise.all(legacy.map(parts => catalog(root, parts)));
   const deleted = new Set(catalogs.flatMap(item => item.deleted));
   const sessions = new Set(catalogs.flatMap(item => item.sessions)

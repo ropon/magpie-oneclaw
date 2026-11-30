@@ -3,6 +3,8 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { access } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
+import { autoSync } from "./auto-sync.js";
+import { profilePath } from "./oneclaw-journal.js";
 import { syncUsage, usageBounds } from "./usage-sync.js";
 
 const dashboard = new URL("./dashboard/", import.meta.url);
@@ -59,12 +61,13 @@ function oneclaw([node, entry, cwd], options, request) {
   });
 }
 
-export default async function oneclawPage(_input, options = {}) {
+export default async function oneclawPage(input, options = {}) {
   const port = Number(options.port ?? 3479);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error("Invalid OneClaw page port");
   for (const key of ["oneclawResources", "oneclawSource", "nodeExecutable", "profile"]) {
     if (options[key] && (typeof options[key] !== "string" || !isAbsolute(options[key]))) throw Error(`${key} must be an absolute path`);
   }
+  const profile = profilePath(options.profile);
   const host = `127.0.0.1:${port}`;
   const token = randomBytes(32).toString("hex");
   const capability = Buffer.from(token);
@@ -78,6 +81,21 @@ export default async function oneclawPage(_input, options = {}) {
   const index = (await Bun.file(new URL("index.html", dashboard)).text()).replace("__ONECLAW_CAPABILITY__", token);
   let active = 0;
   let syncing = false;
+
+  async function sync(bounds, cancellation) {
+    if (syncing) return;
+    syncing = true;
+    try {
+      const { accounts } = await oneclaw(await command(options), options, { operation: "models" });
+      if (!Array.isArray(accounts)) throw Error("Invalid OneClaw model accounts");
+      const timeout = AbortSignal.timeout(40_000);
+      const signal = cancellation ? AbortSignal.any([cancellation, timeout]) : timeout;
+      signal.throwIfAborted();
+      return await syncUsage({ gateway, profile, accounts, bounds, signal });
+    } finally {
+      syncing = false;
+    }
+  }
 
   Bun.serve({
     hostname: "127.0.0.1",
@@ -107,18 +125,15 @@ export default async function oneclawPage(_input, options = {}) {
         active++;
         try {
           const input = await request.json();
+          if (input?.operation === "sync-state" || input?.operation === "set-auto-sync") {
+            if (input.operation === "set-auto-sync") automatic.setEnabled(input.enabled);
+            return Response.json(automatic.state(), { headers: apiHeaders });
+          }
           if (input?.operation === "sync-usage") {
             const bounds = usageBounds(input.window, input.date);
-            if (syncing) return Response.json({ error: "OneClaw usage is already syncing" }, { status: 409, headers: apiHeaders });
-            syncing = true;
-            try {
-              const { accounts } = await oneclaw(await command(options), options, { operation: "models" });
-              if (!Array.isArray(accounts)) throw Error("Invalid OneClaw model accounts");
-              const result = await syncUsage({ gateway, profile: options.profile, accounts, bounds, signal: AbortSignal.timeout(40_000) });
-              return Response.json(result, { headers: apiHeaders });
-            } finally {
-              syncing = false;
-            }
+            const result = await sync(bounds);
+            if (!result) return Response.json({ error: "OneClaw usage is already syncing" }, { status: 409, headers: apiHeaders });
+            return Response.json(result, { headers: apiHeaders });
           }
           if (input?.operation === "gateway-models") {
             const upstream = await fetch(new URL("/v1/models", gateway), {
@@ -151,5 +166,6 @@ export default async function oneclawPage(_input, options = {}) {
     },
   });
 
+  const automatic = autoSync(input.directory, profile, signal => sync(usageBounds("7d"), signal));
   return {};
 }
